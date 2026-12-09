@@ -59,7 +59,7 @@ class MainActivity : Activity() {
     @Volatile private var scanning = false
     @Volatile private var cancelled = false
 
-    private val tabNames = arrayOf("APK", "Dublikat", "Kesh", "Savat")
+    private val tabNames = arrayOf("Yangi", "Eski", "Dublikat", "Kesh", "Savat")
 
     private lateinit var storageText: TextView
     private lateinit var permBox: LinearLayout
@@ -135,8 +135,8 @@ class MainActivity : Activity() {
         val tabRow = LinearLayout(this)
         tabRow.orientation = LinearLayout.HORIZONTAL
         val tvs = ArrayList<TextView>()
-        for (i in 0 until 4) {
-            val t = tv(13f, textColor, true)
+        for (i in 0 until 5) {
+            val t = tv(12f, textColor, true)
             t.gravity = Gravity.CENTER
             t.setPadding(0, dp(10), 0, dp(10))
             t.setOnClickListener { selectTab(i) }
@@ -271,9 +271,10 @@ class MainActivity : Activity() {
     }
 
     private fun shown(): MutableList<Item> = when (tab) {
-        0 -> apks
-        1 -> dups
-        2 -> caches
+        0 -> apks.filter { it.keep }.toMutableList()
+        1 -> apks.filter { !it.keep }.toMutableList()
+        2 -> dups
+        3 -> caches
         else -> trash
     }
 
@@ -423,11 +424,12 @@ class MainActivity : Activity() {
                     dups = r.dups.toMutableList()
                     caches = r.caches.toMutableList()
                     scanned = true
+                    tab = if (apks.any { !it.keep }) 1 else 0
                     val all = apks + dups + caches
                     val total = all.filter { it.checked }.sumOf { it.size }
                     val head = if (wasCancelled) "To'xtatildi (qisman natija). " else ""
                     statusText.text = head + "Topildi: ${fmt(total)} bo'shatish mumkin " +
-                        "(APK ${apks.size}, dublikat ${dups.size}, kesh ${caches.size})"
+                        "(eski APK ${apks.count { !it.keep }}, dublikat ${dups.size}, kesh ${caches.size})"
                 } else {
                     statusText.text = "Xatolik: " + (e2 ?: "")
                 }
@@ -485,13 +487,14 @@ class MainActivity : Activity() {
             return
         }
         val bytes = sel.sumOf { it.size }
+        if (tab == 0) return
         when (tab) {
-            0, 1 -> confirm(
+            1, 2 -> confirm(
                 "Savatga ko'chirish",
                 "${sel.size} ta fayl (${fmt(bytes)}) Savatga ko'chiriladi. ${Trash.DAYS} kundan keyin " +
                     "butunlay o'chadi, shu vaqtgacha \"Savat\" bo'limidan qaytarib olish mumkin."
             ) { trashSelected(sel) }
-            2 -> confirm(
+            3 -> confirm(
                 "Keshni o'chirish",
                 "${sel.size} ta fayl (${fmt(bytes)}) butunlay o'chiriladi. Bular kesh va vaqtinchalik " +
                     "fayllar, qaytarib bo'lmaydi."
@@ -505,8 +508,9 @@ class MainActivity : Activity() {
 
     private fun onAct2() {
         if (busy || scanning) return
-        if (tab == 0) {
-            val picked = apks.filter { it.checked }
+        if (tab == 0) return
+        if (tab == 1) {
+            val picked = apks.filter { it.checked && !it.keep }
             if (picked.isEmpty()) {
                 toast("Hech narsa belgilanmagan")
                 return
@@ -517,7 +521,7 @@ class MainActivity : Activity() {
             ) { deleteApks(picked) }
             return
         }
-        if (tab != 3) return
+        if (tab != 4) return
         val sel = trash.filter { it.checked }
         if (sel.isEmpty()) {
             toast("Hech narsa belgilanmagan")
@@ -533,7 +537,7 @@ class MainActivity : Activity() {
     private fun trashSelected(sel: List<Item>) {
         var list = sel
         var protectedCount = 0
-        if (tab == 1) {
+        if (tab == 2) {
             val protect = HashSet<Item>()
             for (g in dups.groupBy { it.group }.values) {
                 if (g.all { it.checked }) {
@@ -629,8 +633,10 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------ ko'rinishni yangilash
 
     private fun refresh() {
-        val lists = listOf(apks, dups, caches, trash)
-        for (i in 0 until 4) {
+        val lists = listOf<List<Item>>(
+            apks.filter { it.keep }, apks.filter { !it.keep }, dups, caches, trash
+        )
+        for (i in 0 until 5) {
             val t = tabViews[i]
             t.text = tabNames[i] + " (" + lists[i].size + ")"
             if (i == tab) {
@@ -645,16 +651,21 @@ class MainActivity : Activity() {
         val sel = list.filter { it.checked }
         summaryText.text = "Tanlangan: ${sel.size} ta · ${fmt(sel.sumOf { it.size })}"
         allBtn.text = if (list.isNotEmpty() && list.all { it.checked }) "Belgini olish" else "Hammasini belgilash"
+        act1.visibility = View.VISIBLE
         when (tab) {
             0 -> {
-                act1.text = "Savatga ko'chirish"
-                act2.visibility = View.VISIBLE
+                act1.visibility = View.GONE
+                act2.visibility = View.GONE
             }
             1 -> {
                 act1.text = "Savatga ko'chirish"
-                act2.visibility = View.GONE
+                act2.visibility = View.VISIBLE
             }
             2 -> {
+                act1.text = "Savatga ko'chirish"
+                act2.visibility = View.GONE
+            }
+            3 -> {
                 act1.text = "Keshni o'chirish"
                 act2.visibility = View.GONE
             }
@@ -664,7 +675,7 @@ class MainActivity : Activity() {
             }
         }
         emptyText.text = when {
-            tab == 3 -> "Savat bo'sh"
+            tab == 4 -> "Savat bo'sh"
             !scanned -> "\"Skanerlash\" tugmasini bosing"
             else -> "Hech narsa topilmadi"
         }
