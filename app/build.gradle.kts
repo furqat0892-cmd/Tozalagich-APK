@@ -11,8 +11,8 @@ android {
         applicationId = "uz.tozalagich"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
 
     // Doimiy imzo: har safar yangi build eski ilova ustiga o'rnatilaveradi

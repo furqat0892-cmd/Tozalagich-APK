@@ -120,6 +120,17 @@ class MainActivity : Activity() {
         statusText.setPadding(dp(14), dp(6), dp(14), 0)
         root.addView(statusText, margin(0, 0, 0, 0))
 
+        // Avtomatik tozalash
+        val autoBox = CheckBox(this)
+        autoBox.text = "Eski APK va ZIPlarni avtomatik Savatga ko'chirish"
+        autoBox.setTextColor(textColor)
+        autoBox.isChecked = AutoClean.isOn(this)
+        autoBox.setOnCheckedChangeListener { _, on ->
+            AutoClean.setOn(applicationContext, on)
+            if (on) autoClean()
+        }
+        root.addView(autoBox, margin(12, 6, 12, 0))
+
         // Yorliqlar
         val tabRow = LinearLayout(this)
         tabRow.orientation = LinearLayout.HORIZONTAL
@@ -202,6 +213,8 @@ class MainActivity : Activity() {
         updatePermUi()
         updateStorage()
         reloadTrash()
+        AutoClean.schedule(applicationContext)
+        autoClean()
     }
 
     override fun onRequestPermissionsResult(
@@ -353,6 +366,24 @@ class MainActivity : Activity() {
                 refresh()
             }
         }.start()
+    }
+
+    private fun autoClean() {
+        if (!AutoClean.isOn(this) || !hasAccess() || busy || scanning) return
+        runBusy("Eski APK fayllar qidirilmoqda…") {
+            val n = AutoClean.run(applicationContext)
+            val newTrash = loadTrash()
+            val msg = if (n == 0) "Eski APK topilmadi." else "$n ta eski fayl Savatga ko'chirildi."
+            Done(msg) {
+                trash = newTrash.toMutableList()
+                if (n > 0) {
+                    apks.removeAll { !it.file.exists() }
+                    dups.removeAll { !it.file.exists() }
+                    caches.removeAll { !it.file.exists() }
+                    pruneDups()
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------ skanerlash
