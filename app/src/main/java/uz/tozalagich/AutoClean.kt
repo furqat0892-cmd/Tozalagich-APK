@@ -99,31 +99,15 @@ object AutoClean {
         }
     }
 
-    /**
-     * Eski hisoblanadi:
-     * 1) o'rnatilgan versiyadan past;
-     * 2) versiyasi o'rnatilgan bilan teng va oxirgi o'rnatishdan oldin telefonga tushgan;
-     * 3) ilova o'rnatilmagan bo'lsa, shu ilovaning eng yangi faylidan boshqalari.
-     */
+    /** Har bir ilovaning faqat eng yangi fayli qoladi, qolganlari eski hisoblanadi. */
     private fun findOld(ctx: Context): List<File> {
         val all = ArrayList<Apk>()
         collect(ctx, Environment.getExternalStorageDirectory(), true, all)
         val old = ArrayList<File>()
         for ((pkg, list) in all.groupBy { it.pkg }) {
-            val inst = try {
-                ctx.packageManager.getPackageInfo(pkg, 0)
-            } catch (e: Exception) {
-                null
-            }
-            if (inst != null) {
-                val code = codeOf(inst)
-                list.filter { it.code < code || (it.code == code && it.time <= inst.lastUpdateTime) }
-                    .forEach { old.add(it.file) }
-            } else {
-                list.sortedWith(compareByDescending<Apk> { it.code }.thenByDescending { it.time })
-                    .drop(1)
-                    .forEach { old.add(it.file) }
-            }
+            list.sortedWith(compareByDescending<Apk> { it.code }.thenByDescending { it.time })
+                .drop(1)
+                .forEach { old.add(it.file) }
         }
         return old
     }

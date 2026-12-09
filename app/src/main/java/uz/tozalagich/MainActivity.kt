@@ -504,7 +504,20 @@ class MainActivity : Activity() {
     }
 
     private fun onAct2() {
-        if (busy || scanning || tab != 3) return
+        if (busy || scanning) return
+        if (tab == 0) {
+            val picked = apks.filter { it.checked }
+            if (picked.isEmpty()) {
+                toast("Hech narsa belgilanmagan")
+                return
+            }
+            confirm(
+                "Butunlay o'chirish",
+                "${picked.size} ta eski fayl (${fmt(picked.sumOf { it.size })}) Savatsiz, qaytarib bo'lmaydigan qilib o'chiriladi."
+            ) { deleteApks(picked) }
+            return
+        }
+        if (tab != 3) return
         val sel = trash.filter { it.checked }
         if (sel.isEmpty()) {
             toast("Hech narsa belgilanmagan")
@@ -549,6 +562,25 @@ class MainActivity : Activity() {
                 dups.removeAll { it.file.absolutePath in paths }
                 pruneDups()
                 trash = newTrash.toMutableList()
+            }
+        }
+    }
+
+    private fun deleteApks(sel: List<Item>) {
+        runBusy("O'chirilmoqda…") {
+            var n = 0
+            var bytes = 0L
+            val gone = HashSet<String>()
+            for (item in sel) {
+                if (item.keep) continue
+                if (item.file.delete()) {
+                    n++
+                    bytes += item.size
+                    gone.add(item.file.absolutePath)
+                }
+            }
+            Done("$n ta eski fayl o'chirildi, ${fmt(bytes)} bo'shadi.") {
+                apks.removeAll { it.file.absolutePath in gone }
             }
         }
     }
@@ -614,7 +646,11 @@ class MainActivity : Activity() {
         summaryText.text = "Tanlangan: ${sel.size} ta · ${fmt(sel.sumOf { it.size })}"
         allBtn.text = if (list.isNotEmpty() && list.all { it.checked }) "Belgini olish" else "Hammasini belgilash"
         when (tab) {
-            0, 1 -> {
+            0 -> {
+                act1.text = "Savatga ko'chirish"
+                act2.visibility = View.VISIBLE
+            }
+            1 -> {
                 act1.text = "Savatga ko'chirish"
                 act2.visibility = View.GONE
             }

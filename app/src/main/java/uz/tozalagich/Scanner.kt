@@ -6,6 +6,7 @@ import android.os.Environment
 import java.io.File
 import java.io.FileInputStream
 import java.security.MessageDigest
+import java.util.zip.ZipFile
 
 class Item(
     val file: File,
@@ -54,6 +55,54 @@ object Scanner {
         }
     }
 
+    /** Ichida faqat bitta APK bor ZIP (GitHub Actions natijasi) bo'lsa true. */
+    private fun isApkZip(f: File): Boolean {
+        if (f.length() > 300L * 1024 * 1024) return false
+        return try {
+            ZipFile(f).use { z ->
+                val e = z.entries().toList().filter { !it.isDirectory }
+                e.size == 1 && e[0].name.lowercase().endsWith(".apk")
+            }
+        } catch (ex: Exception) {
+            false
+        }
+    }
+
+    private fun analyze(ctx: Context, f: File): ApkInfo {
+        val pm = ctx.packageManager
+        var archive = f
+        var tmp: File? = null
+        try {
+            if (f.extension.lowercase() == "zip") {
+                val t = File(ctx.cacheDir, "scan_tmp.apk")
+                tmp = t
+                ZipFile(f).use { z ->
+                    val e = z.entries().toList().first { !it.isDirectory }
+                    z.getInputStream(e).use { ins -> t.outputStream().use { ins.copyTo(it) } }
+                }
+                archive = t
+            }
+            val pi = pm.getPackageArchiveInfo(archive.absolutePath, 0) ?: return ApkInfo(f, null, 0L, "", "")
+            val code = if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode else pi.versionCode.toLong()
+            var label = ""
+            try {
+                val ai = pi.applicationInfo
+                if (ai != null) {
+                    ai.sourceDir = archive.absolutePath
+                    ai.publicSourceDir = archive.absolutePath
+                    label = ai.loadLabel(pm).toString()
+                }
+            } catch (e: Throwable) {
+                // nom topilmasa fayl nomi ko'rsatiladi
+            }
+            return ApkInfo(f, pi.packageName, code, pi.versionName ?: "", label)
+        } catch (e: Throwable) {
+            return ApkInfo(f, null, 0L, "", "")
+        } finally {
+            tmp?.delete()
+        }
+    }
+
     private fun hash(f: File, headOnly: Boolean, cancel: () -> Boolean): String? {
         try {
             val md = MessageDigest.getInstance("MD5")
@@ -86,7 +135,7 @@ object Scanner {
             if (seen % 300 == 0) progress("Fayllar ko'rilmoqda: $seen")
             val name = f.name
             val ext = name.substringAfterLast('.', "").lowercase()
-            if (ext == "apk") {
+            if (ext == "apk" || (ext == "zip" && isApkZip(f))) {
                 apkFiles.add(f)
             } else if (inCache || ext in cacheExt || name.startsWith(".thumbdata")) {
                 cacheFiles.add(f)
@@ -104,41 +153,10 @@ object Scanner {
 
         // ---------- APK ----------
         progress("APK fayllar tahlil qilinmoqda…")
-        val pm = ctx.packageManager
         val infos = ArrayList<ApkInfo>()
         for (f in apkFiles) {
             if (cancel()) break
-            try {
-                val pi = pm.getPackageArchiveInfo(f.absolutePath, 0)
-                if (pi == null) {
-                    infos.add(ApkInfo(f, null, 0L, "", ""))
-                } else {
-                    val code = if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode else pi.versionCode.toLong()
-                    var label = ""
-                    try {
-                        val ai = pi.applicationInfo
-                        if (ai != null) {
-                            ai.sourceDir = f.absolutePath
-                            ai.publicSourceDir = f.absolutePath
-                            label = ai.loadLabel(pm).toString()
-                        }
-                    } catch (e: Throwable) {
-                        // nom topilmasa fayl nomi ko'rsatiladi
-                    }
-                    infos.add(ApkInfo(f, pi.packageName, code, pi.versionName ?: "", label))
-                }
-            } catch (e: Throwable) {
-                infos.add(ApkInfo(f, null, 0L, "", ""))
-            }
-        }
-
-        fun installedCode(pkg: String): Long? {
-            return try {
-                val p = pm.getPackageInfo(pkg, 0)
-                if (Build.VERSION.SDK_INT >= 28) p.longVersionCode else p.versionCode.toLong()
-            } catch (e: Exception) {
-                null
-            }
+            infos.add(analyze(ctx, f))
         }
 
         val apkItems = ArrayList<Item>()
@@ -152,23 +170,18 @@ object Scanner {
             val sorted = list.sortedWith(
                 compareByDescending<ApkInfo> { it.code }.thenByDescending { it.f.lastModified() }
             )
-            val inst = installedCode(pkg)
             sorted.forEachIndexed { i, a ->
                 val name = if (a.label.isNotEmpty()) a.label else a.f.name
                 val ver = if (a.ver.isNotEmpty()) " v" + a.ver else ""
-                val note: String
-                val chk: Boolean
-                if (inst != null && inst >= a.code) {
-                    note = "O'rnatilgan, fayl kerak emas"
-                    chk = true
-                } else if (i > 0) {
-                    note = "Eskiroq versiya yoki nusxa"
-                    chk = true
+                val kind = if (a.f.extension.lowercase() == "zip") " (ZIP)" else ""
+                if (i == 0) {
+                    val note = if (sorted.size > 1) "Eng yangi versiya, saqlanadi" else "Yagona nusxa, saqlanadi"
+                    apkItems.add(Item(a.f, a.f.length(), name + ver + kind, note, a.f.absolutePath, false, 0, true))
                 } else {
-                    note = "Yangi, hali o'rnatilmagan"
-                    chk = false
+                    apkItems.add(
+                        Item(a.f, a.f.length(), name + ver + kind, "Eski versiya, o'chirish mumkin", a.f.absolutePath, true)
+                    )
                 }
-                apkItems.add(Item(a.f, a.f.length(), name + ver, note, a.f.absolutePath, chk))
             }
         }
         apkItems.sortByDescending { it.size }
